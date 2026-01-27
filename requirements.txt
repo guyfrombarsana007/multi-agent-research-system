@@ -10,3 +10,7 @@ wikipedia
 arxiv
 numexpr
 ddgs
+speechrecognition
+pyttsx3
+reportlab
+python-pptx
