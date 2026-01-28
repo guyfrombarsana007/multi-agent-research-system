@@ -4,7 +4,8 @@ from typing import Dict, Any, List
 from dotenv import load_dotenv
 from pydantic import BaseModel
 from ddgs import DDGS
-from langchain_google_genai import ChatGoogleGenerativeAI
+
+from langchain_groq import ChatGroq
 from langchain_community.tools import WikipediaQueryRun, ArxivQueryRun
 from langchain_community.utilities import WikipediaAPIWrapper, ArxivAPIWrapper
 
@@ -16,22 +17,24 @@ from pptx import Presentation
 import faiss
 import numpy as np
 
-#<<<<<<<<<<<<<<<<<<< ENV >>>>>>>>>>>>>>>>>>>>>
+# ================= ENV =================
 load_dotenv()
-GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY")
-if not GOOGLE_API_KEY:
-    raise ValueError("GOOGLE_API_KEY missing in .env")
 
-llm = ChatGoogleGenerativeAI(
-    model="gemini-2.5-flash-lite",
-    google_api_key=GOOGLE_API_KEY,
-    temperature=0.3
+GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+if not GROQ_API_KEY:
+    raise ValueError("GROQ_API_KEY missing in .env")
+
+llm = ChatGroq(
+    api_key=GROQ_API_KEY,
+    model="llama-3.1-8b-instant",
+    temperature=0.3,
+    max_tokens=1024
 )
 
 class WorkflowInput(BaseModel):
     query: str
 
-# <<<<<<<<<<<<<<<<<<<<< Utils>>>>>>>>>>>>>>>>>>>
+# ================= Utils =================
 def trim_text(text: str, max_chars: int = 2500):
     return text[:max_chars]
 
@@ -42,7 +45,7 @@ def clean_query_for_wiki(query: str) -> str:
         q = q.replace(w, "")
     return q.strip().title()
 
-# <<<<<<<<<<<<<<<<<<<<<<Web Search >>>>>>>>>>>>>>>>>>>>>>>>>>
+# ================= Web Search =================
 def web_search(query: str) -> str:
     bodies = []
     with DDGS() as ddgs:
@@ -52,11 +55,11 @@ def web_search(query: str) -> str:
                 bodies.append(r["body"])
     return "\n".join(bodies) if bodies else "No web data found."
 
-# <<<<<<<<<<<<<<<<<<Tools>>>>>>>>>>>>>>>>>>>>>>
+# ================= Tools =================
 wiki_tool = WikipediaQueryRun(api_wrapper=WikipediaAPIWrapper(top_k_results=1, doc_content_chars_max=1500))
 arxiv_tool = ArxivQueryRun(api_wrapper=ArxivAPIWrapper(top_k_results=2, doc_content_chars_max=2000))
 
-# <<<<<<<<<<<<<<<<<Reliability Score>>>>>>>>>>>>>>>>>>>>>>>>..
+# ================= Reliability =================
 def reliability_score(web: str, wiki: str, arxiv: str) -> Dict[str, int]:
     def score(text, base):
         l = len(text)
@@ -74,7 +77,7 @@ def reliability_score(web: str, wiki: str, arxiv: str) -> Dict[str, int]:
         "overall": overall
     }
 
-# <<<<<<<<<<<<<<<<<<<< Critic Agent >>>>>>>>>>>>>>>>>>>>>
+# ================= Critic Prompt =================
 CRITIC_PROMPT = """
 You are a Quality Assurance Analyst. Review this research:
 {research_data}
@@ -87,8 +90,7 @@ Respond in JSON:
 }}
 """
 
-
-# <<<<<<<<<<<<<<<<<<<<Chatbot >>>>>>>>>>>>>>>>
+# ================= Chatbot =================
 def research_chatbot(research_data: str, question: str) -> str:
     prompt = f"""
 You are an AI assistant. Answer strictly using the research below.
@@ -100,7 +102,7 @@ User Question: {question}
 """
     return llm.invoke(prompt).content
 
-#<<<<<<<<<<<<<<<<<< PDF Generator ----------------
+# ================= PDF Generator =================
 def generate_pdf_report(filename: str, title: str, summary: Dict[str, Any]):
     styles = getSampleStyleSheet()
     doc = SimpleDocTemplate(filename, pagesize=A4)
@@ -120,7 +122,7 @@ def generate_pdf_report(filename: str, title: str, summary: Dict[str, Any]):
 
     doc.build(story)
 
-# <<<<<<<<<<<<<<<<<<<<<<< PPT Generator ----------------
+# ================= PPT Generator =================
 def generate_ppt(filename: str, topic: str, summary: Dict[str, Any]):
     prs = Presentation()
 
@@ -143,7 +145,7 @@ def generate_ppt(filename: str, topic: str, summary: Dict[str, Any]):
 
     prs.save(filename)
 
-# <<<<<<<<<<<<<<<<<<<<<<FAISS Offline Store ----------------
+# ================= FAISS Offline Store =================
 FAISS_DIM = 384
 index = faiss.IndexFlatL2(FAISS_DIM)
 faiss_text_store: List[str] = []
@@ -164,7 +166,7 @@ def search_faiss(query: str, k: int = 3) -> List[str]:
     _, I = index.search(np.array([emb]), k)
     return [faiss_text_store[i] for i in I[0] if i < len(faiss_text_store)]
 
-# <<<<<<<<<<<<<<<<<<Main Workflow ----------------
+# ================= Main Workflow =================
 def run_multi_agent_workflow(workflow_input: WorkflowInput) -> Dict[str, Any]:
     query = workflow_input.query
 
